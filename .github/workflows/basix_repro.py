@@ -1,10 +1,17 @@
 # Temporary diagnostic only; not part of the proposed DOLFINx change.
+import ctypes
 import os
 import sys
 
 import numpy as np
 
 import basix
+
+openblas = ctypes.CDLL("openblas.dll")
+openblas.openblas_get_corename.restype = ctypes.c_char_p
+openblas.openblas_get_config.restype = ctypes.c_char_p
+print(f"OpenBLAS core: {openblas.openblas_get_corename().decode()}", flush=True)
+print(f"OpenBLAS config: {openblas.openblas_get_config().decode()}", flush=True)
 
 family = getattr(basix.ElementFamily, sys.argv[1])
 cell = getattr(basix.CellType, sys.argv[2])

@@ -65,6 +65,9 @@ run_case 'Python NCE hexahedron 4 one BLAS thread' \
   env OPENBLAS_NUM_THREADS=1 python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
 run_case 'Python NCE hexahedron 4 two BLAS threads' \
   env OPENBLAS_NUM_THREADS=2 python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
+run_case 'Python NCE hexahedron 4 Nehalem kernel' \
+  env OPENBLAS_CORETYPE=Nehalem OPENBLAS_NUM_THREADS=1 \
+  python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
 run_case 'Python NCE quadrilateral 4 Legendre' \
   python -X faulthandler "$REPRO" N1E quadrilateral 4 float64 legendre
 run_case 'Python NCE hexahedron 3 Legendre' \
@@ -80,22 +83,40 @@ run_case 'Python Lagrange hexahedron 4 GLL warped' \
 run_case 'Python NCE hexahedron 4 float32 Legendre' \
   python -X faulthandler "$REPRO" N1E hexahedron 4 float32 legendre
 
-run_case 'Compile C++ NCE repro' cl /nologo /std:c++20 /EHsc /MD \
+run_case 'Compile C++ NCE repro' env MSYS_NO_PATHCONV=1 \
+  cl /nologo /std:c++20 /EHsc /MD \
   /DMDSPAN_USE_PAREN_OPERATOR=1 /DMDSPAN_USE_BRACKET_OPERATOR=0 \
   -I"$LIBRARY_PREFIX/include" "$CPP_REPRO" /Fe"$CPP_EXE" \
   /link /LIBPATH:"$LIBRARY_PREFIX/lib" basix.lib openblas.lib
 if [ -f "$CPP_EXE" ]; then
   run_case 'C++ NCE hexahedron 4 default' "$CPP_EXE"
   run_case 'C++ NCE hexahedron 4 one BLAS thread' env OPENBLAS_NUM_THREADS=1 "$CPP_EXE"
+  run_case 'C++ NCE hexahedron 4 Nehalem kernel' \
+    env OPENBLAS_CORETYPE=Nehalem OPENBLAS_NUM_THREADS=1 "$CPP_EXE"
 fi
 
+PYTHON_WIN=$(python -c 'import sys; print(sys.executable)')
+REPRO_WIN=$(cygpath -w "$REPRO")
 if command -v lldb >/dev/null 2>&1; then
+  LLDB_WIN=$(cygpath -w "$(command -v lldb)")
+  run_case 'LLDB version' env MSYS_NO_PATHCONV=1 "$LLDB_WIN" --version
   run_case 'LLDB Python NCE hexahedron 4' \
-    lldb --batch -o run -o 'thread backtrace all' -- \
-    python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
+    env MSYS_NO_PATHCONV=1 "$LLDB_WIN" --batch \
+    -o run -o 'thread backtrace all' -- \
+    "$PYTHON_WIN" -X faulthandler "$REPRO_WIN" N1E hexahedron 4 float64 legendre
 elif command -v cdb >/dev/null 2>&1; then
+  CDB_WIN=$(cygpath -w "$(command -v cdb)")
   run_case 'CDB Python NCE hexahedron 4' \
-    cdb -c 'g; kv; q' python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
+    env MSYS_NO_PATHCONV=1 "$CDB_WIN" -c 'g; kv; q' \
+    "$PYTHON_WIN" -X faulthandler "$REPRO_WIN" N1E hexahedron 4 float64 legendre
+fi
+
+run_case 'Install OpenBLAS 0.3.33 control' \
+  conda install -y 'openblas=0.3.33=pthreads_*'
+run_case 'Python NCE hexahedron 4 OpenBLAS 0.3.33' \
+  python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
+if [ -f "$CPP_EXE" ]; then
+  run_case 'C++ NCE hexahedron 4 OpenBLAS 0.3.33' "$CPP_EXE"
 fi
 
 run_case 'Application crash events' powershell.exe -NoProfile -Command \
