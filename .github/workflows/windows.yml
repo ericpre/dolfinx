@@ -254,6 +254,35 @@ jobs:
         run: |
           python -c "import dolfinx; from petsc4py import PETSc; assert dolfinx.has_petsc and dolfinx.has_petsc4py; print(PETSc.Sys.getVersion())"
 
+      - name: Diagnose PETSc CFFI bindings
+        run: |
+          python -c "
+          import os
+          import traceback
+          import cffi
+          import numpy as np
+          os.add_dll_directory(os.path.join(os.environ['PETSC_DIR'], 'bin'))
+          from petsc4py import PETSc
+          from dolfinx.la import _petsc_kernels as kernels
+          print('DLL:', kernels._PETSC_LIB)
+          print('Types:', PETSc.IntType, PETSc.ScalarType)
+          print('Type comparisons:', PETSc.IntType == np.int32, PETSc.ScalarType == np.float64)
+          print('Type hashes:', hash(PETSc.IntType), hash(np.int32), hash(PETSc.ScalarType), hash(np.float64))
+          ffi = cffi.FFI()
+          lib = ffi.dlopen(kernels._PETSC_LIB)
+          print('Library:', lib)
+          ffi.cdef('int MatSetValuesLocal(void*, int32_t, const int32_t*, int32_t, const int32_t*, double*, int);')
+          try:
+              print('Direct function:', lib.MatSetValuesLocal)
+          except Exception:
+              traceback.print_exc()
+          for cls in (kernels.numba_utils, kernels.ctypes_utils, kernels.cffi_utils):
+              print(cls.__name__, cls.__dict__.keys())
+              print('Bound:', getattr(cls, 'MatSetValuesLocal', 'MISSING'))
+          "
+          dumpbin /exports "$env:PETSC_DIR/bin/libpetsc.dll" | Select-String -Pattern 'MatSetValues(Local|BlockedLocal)'
+          throw "Diagnostic complete"
+
       - name: Run tests (Python, serial)
         working-directory: dolfinx-src/python/test
         run: |
