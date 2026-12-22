@@ -38,6 +38,8 @@ jobs:
       VCPKG_EXE: C:/vcpkg/vcpkg
       FEED_URL: https://nuget.pkg.github.com/FEniCS/index.json
       VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/FEniCS/index.json,readwrite"
+      ADIOS2_VERSION: "2.13.0"
+      ADIOS2_INSTALL_PREFIX: D:/a/dolfinx/adios2-install
 
     # A non-zero exit from a native command (cmake, pip, mpiexec, ...)
     # does not by itself stop a pwsh `run:` step or fail it, unlike
@@ -137,6 +139,58 @@ jobs:
         with:
           mpi: "intelmpi"
 
+      # Use one ADIOS2 installation for DOLFINx and the Python bindings.
+      # The vcpkg port is older than the Python tests require.
+      - name: Install ADIOS2 Python build dependencies
+        run: python -m pip install numpy mpi4py
+
+      - name: Checkout ADIOS2
+        uses: actions/checkout@v7
+        with:
+          repository: "ornladios/ADIOS2"
+          path: adios2-src
+          ref: v${{ env.ADIOS2_VERSION }}
+
+      - name: Build and install ADIOS2
+        run: |
+          cmake -G Ninja -S adios2-src -B adios2-build `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_INSTALL_PREFIX="$env:ADIOS2_INSTALL_PREFIX" `
+            -DCMAKE_INSTALL_LIBDIR=lib `
+            -DBUILD_SHARED_LIBS=ON `
+            -DBUILD_TESTING=OFF `
+            -DADIOS2_BUILD_EXAMPLES=OFF `
+            -DADIOS2_USE_MPI=ON `
+            -DADIOS2_USE_Python=ON `
+            -DADIOS2_USE_Fortran=OFF `
+            -DADIOS2_USE_HDF5=OFF `
+            -DADIOS2_USE_HDF5_VOL=OFF `
+            -DADIOS2_USE_Blosc2=OFF `
+            -DADIOS2_USE_BZip2=OFF `
+            -DADIOS2_USE_ZFP=OFF `
+            -DADIOS2_USE_SZ=OFF `
+            -DADIOS2_USE_ZeroMQ=OFF `
+            -DADIOS2_USE_OpenSSL=OFF `
+            -DADIOS2_USE_CURL=OFF `
+            -DADIOS2_USE_Sodium=OFF `
+            -DADIOS2_USE_Campaign=OFF `
+            -DADIOS2_RUN_INSTALL_TEST=OFF `
+            -DMPI_C_COMPILER="$env:I_MPI_ROOT/bin/mpicc.bat" `
+            -DMPI_CXX_COMPILER="$env:I_MPI_ROOT/bin/mpicxx.bat" `
+            -DMPIEXEC_EXECUTABLE="$env:I_MPI_ROOT/bin/mpiexec.exe" `
+            ('-DPython_EXECUTABLE=' + (Get-Command python.exe).Source)
+          cmake --build adios2-build --config Release
+          cmake --install adios2-build --config Release
+          $adios2Package = Get-ChildItem -Path $env:ADIOS2_INSTALL_PREFIX -Directory -Filter adios2 -Recurse |
+            Where-Object { $_.Parent.Name -eq 'site-packages' } |
+            Select-Object -First 1
+          if (-not $adios2Package) { throw "Could not locate the ADIOS2 Python package" }
+          $pythonPath = $adios2Package.Parent.FullName
+          if ($env:PYTHONPATH) { $pythonPath += ";$env:PYTHONPATH" }
+          echo "PYTHONPATH=$pythonPath" >> $env:GITHUB_ENV
+          echo "ADIOS2_DIR=$env:ADIOS2_INSTALL_PREFIX/lib/cmake/adios2" >> $env:GITHUB_ENV
+          echo "$env:ADIOS2_INSTALL_PREFIX/bin" >> $env:GITHUB_PATH
+
       # Split from the build step below because FFCx and Basix Python
       # need to exist before cpp/test compiles FFCx-generated forms.
       # basix is a manifest feature so build-wheels.yml can share this
@@ -144,7 +198,7 @@ jobs:
       - name: Configure DOLFINx (C++)
         working-directory: dolfinx-src/cpp
         run: |
-          cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DDOLFINX_BUILD_DEMOS=ON -DINSTALL_RUNTIME_DEPENDENCIES=ON -DDOLFINX_BASIX_PYTHON=OFF -DDOLFINX_UFCX_PYTHON=OFF -Dufcx_DIR="D:/a/dolfinx/ufcx-install/share/ufcx/cmake" -DDOLFINX_ENABLE_HDF5=ON -DDOLFINX_ENABLE_SCOTCH=ON -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_OVERLAY_PORTS="cmake/vcpkg-overlay" -DVCPKG_MANIFEST_FEATURES=basix-from-source -B build-dir -S .
+          cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DDOLFINX_BUILD_DEMOS=ON -DINSTALL_RUNTIME_DEPENDENCIES=ON -DDOLFINX_BASIX_PYTHON=OFF -DDOLFINX_UFCX_PYTHON=OFF -Dufcx_DIR="D:/a/dolfinx/ufcx-install/share/ufcx/cmake" -DDOLFINX_ENABLE_ADIOS2=ON -DADIOS2_DIR="$env:ADIOS2_DIR" -DDOLFINX_ENABLE_HDF5=ON -DDOLFINX_ENABLE_SCOTCH=ON -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_OVERLAY_PORTS="cmake/vcpkg-overlay" -DVCPKG_MANIFEST_FEATURES=basix-from-source -B build-dir -S .
 
       - name: Install Basix Python build dependencies
         run: |
@@ -166,7 +220,7 @@ jobs:
           $ofi = (Get-ChildItem -Path $env:ONEAPI_ROOT -Recurse -Filter libfabric.dll | Select-Object -First 1).DirectoryName
           if (-not $ofi) { throw "libfabric.dll not found under $env:ONEAPI_ROOT" }
           $ofi = $ofi -replace '\\', '/'
-          (Get-Content __init__.py).Replace('# WINDOWSDLL', 'import os; os.add_dll_directory("D:/a/dolfinx/dolfinx-install/bin"); os.add_dll_directory("' + $ofi + '")') | Set-Content __init__.py
+          (Get-Content __init__.py).Replace('# WINDOWSDLL', 'import os; os.add_dll_directory("' + $env:ADIOS2_INSTALL_PREFIX + '/bin"); os.add_dll_directory("D:/a/dolfinx/dolfinx-install/bin"); os.add_dll_directory("' + $ofi + '")') | Set-Content __init__.py
           Get-Content __init__.py
 
       - name: Build and install DOLFINx (C++)
@@ -193,7 +247,10 @@ jobs:
       - name: Install DOLFINx (Python)
         working-directory: dolfinx-src/python
         run: |
-          pip -v install --group pyproject.toml:test --check-build-dependencies --no-build-isolation . --config-settings=cmake.build-type="Release" --config-settings=cmake.args=-DBasix_DIR="D:/a/dolfinx/dolfinx/dolfinx-src/cpp/build-dir/vcpkg_installed/x64-windows/share/basix" --config-settings=cmake.args=-Dufcx_DIR="D:/a/dolfinx/ufcx-install/share/ufcx/cmake" --config-settings=cmake.args=-DDOLFINX_DIR="D:/a/dolfinx/dolfinx-install/lib/cmake/dolfinx" --config-settings=cmake.args=-DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" --config-settings=cmake.args=-DVCPKG_OVERLAY_PORTS="../cpp/cmake/vcpkg-overlay" --config-settings=cmake.args=-DVCPKG_MANIFEST_FEATURES=basix-from-source
+          pip -v install --group pyproject.toml:test --check-build-dependencies --no-build-isolation . --config-settings=cmake.build-type="Release" --config-settings=cmake.args=-DBasix_DIR="D:/a/dolfinx/dolfinx/dolfinx-src/cpp/build-dir/vcpkg_installed/x64-windows/share/basix" --config-settings=cmake.args=-Dufcx_DIR="D:/a/dolfinx/ufcx-install/share/ufcx/cmake" --config-settings=cmake.args=-DDOLFINX_DIR="D:/a/dolfinx/dolfinx-install/lib/cmake/dolfinx" --config-settings=cmake.args=-DADIOS2_DIR="$env:ADIOS2_DIR" --config-settings=cmake.args=-DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" --config-settings=cmake.args=-DVCPKG_OVERLAY_PORTS="../cpp/cmake/vcpkg-overlay" --config-settings=cmake.args=-DVCPKG_MANIFEST_FEATURES=basix-from-source
+
+      - name: Check ADIOS2 support
+        run: python -c "import dolfinx, adios2; assert dolfinx.has_adios2; assert adios2.is_built_with_mpi; assert adios2.__version__ == '${{ env.ADIOS2_VERSION }}'"
 
       - name: Run tests (Python, serial)
         working-directory: dolfinx-src/python/test
@@ -201,12 +258,12 @@ jobs:
           # /Od is MSVC's -O0, disabling optimisation for JIT-compiled forms.
           '{ "cffi_extra_compile_args": ["/Od"] }' | Set-Content dolfinx_jit_options.json
           pip install pytest-xdist
-          python -m pytest -n auto -m "not petsc4py and not adios2" unit/
+          python -m pytest -n auto -m "not petsc4py" unit/
       - name: Run tests (Python, MPI, np=3)
         working-directory: dolfinx-src/python/test
         run: |
           '{ "cffi_extra_compile_args": ["/Od"] }' | Set-Content dolfinx_jit_options.json
-          mpiexec -n 3 python -m pytest -m "not petsc4py and not adios2" unit/
+          mpiexec -n 3 python -m pytest -m "not petsc4py" unit/
 
       - name: Install demo dependencies (excluding numba)
         run: |
