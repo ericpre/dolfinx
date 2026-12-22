@@ -34,14 +34,14 @@ mpi_include="${mpi_include//\\//}"
 mpi_lib="${mpi_lib//\\//}"
 mpi_exec="${mpi_exec//\\//}"
 
+python_dir="${python%/*}"
+export PATH="$python_dir:$installed/bin:$installed/tools/intel-mpi:$msys_root/usr/bin:$PATH"
+
 configure_tmp="$source_dir/.petsc-tmp"
 mkdir -p "$configure_tmp" "$prefix"
 export TMPDIR="$configure_tmp" TEMP="$configure_tmp" TMP="$configure_tmp"
 export PETSC_ALLOW_WIN32_PYTHON=1
 export OPENBLAS_NUM_THREADS=1
-
-python_dir="${python%/*}"
-export PATH="$python_dir:$installed/bin:$installed/tools/intel-mpi:$msys_root/usr/bin:$PATH"
 
 for path in \
   "$python" \
