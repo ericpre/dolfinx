@@ -125,11 +125,18 @@ find "$prefix/lib/petsc" -name '*.pyc' -delete
 rm -rf "$prefix/share/petsc"
 "$python" "$port_dir/fix_metadata.py"
 
-test -f "$prefix/include/petsc.h"
-test -f "$prefix/lib/libpetsc.lib"
-test -f "$prefix/lib/petsc.lib"
-test -f "$prefix/bin/libpetsc.dll"
-test -f "$prefix/tools/petsc/win32fe.exe"
-test -f "$prefix/tools/petsc/win32feutils.dll"
-test -f "$prefix/lib/pkgconfig/PETSc.pc"
+for path in \
+  "$prefix/include/petsc.h" \
+  "$prefix/lib/libpetsc.lib" \
+  "$prefix/lib/petsc.lib" \
+  "$prefix/bin/libpetsc.dll" \
+  "$prefix/tools/petsc/win32fe/win32fe.exe" \
+  "$prefix/tools/petsc/win32fe/win32feutils.dll" \
+  "$prefix/lib/pkgconfig/PETSc.pc"; do
+  if ! test -f "$path"; then
+    echo "Missing packaged file: $path" >&2
+    find "$prefix" -maxdepth 4 -type f | sort >&2
+    exit 1
+  fi
+done
 echo "Windows PETSc package layout and metadata checks passed"
