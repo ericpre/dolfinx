@@ -227,6 +227,10 @@ jobs:
         working-directory: dolfinx-src/cpp
         run: |
           cmake --build build-dir --config Release
+          # Keep ADIOS2 runtime resolution local to the target directory.
+          Copy-Item -Path "$env:ADIOS2_INSTALL_PREFIX/bin/*.dll" -Destination "build-dir/dolfinx" -Force
+          $env:Path = "$env:ADIOS2_INSTALL_PREFIX/bin;$env:Path"
+          echo "Path=$env:Path" >> $env:GITHUB_ENV
           cmake --install build-dir --config Release --prefix D:/a/dolfinx/dolfinx-install
           echo "D:/a/dolfinx/dolfinx-install/bin" | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
 
