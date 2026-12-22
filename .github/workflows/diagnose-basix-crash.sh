@@ -57,16 +57,28 @@ print(f"OpenBLAS config: {openblas.openblas_get_config().decode()}")
 subprocess.run(["tasklist", "/m", "/fi", f"pid eq {os.getpid()}"])
 PY
 
-run_case 'Python NCE hexahedron 4 default' python -X faulthandler "$REPRO" N1E hexahedron 4 float64
-run_case 'Python NCE hexahedron 4 one BLAS thread' env OPENBLAS_NUM_THREADS=1 python -X faulthandler "$REPRO" N1E hexahedron 4 float64
-run_case 'Python NCE hexahedron 4 two BLAS threads' env OPENBLAS_NUM_THREADS=2 python -X faulthandler "$REPRO" N1E hexahedron 4 float64
-run_case 'Python NCE quadrilateral 4 default' python -X faulthandler "$REPRO" N1E quadrilateral 4 float64
-run_case 'Python NCE hexahedron 3 default' python -X faulthandler "$REPRO" N1E hexahedron 3 float64
-run_case 'Python NCE hexahedron 2 default' python -X faulthandler "$REPRO" N1E hexahedron 2 float64
-run_case 'Python NCE hexahedron 1 default' python -X faulthandler "$REPRO" N1E hexahedron 1 float64
-run_case 'Python RT hexahedron 4 default' python -X faulthandler "$REPRO" RT hexahedron 4 float64
-run_case 'Python Lagrange hexahedron 4 default' python -X faulthandler "$REPRO" P hexahedron 4 float64
-run_case 'Python NCE hexahedron 4 float32' python -X faulthandler "$REPRO" N1E hexahedron 4 float32
+run_case 'Python NCE hexahedron 4 Legendre' \
+  python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
+run_case 'Python NCE hexahedron 4 unset variant control' \
+  python -X faulthandler "$REPRO" N1E hexahedron 4 float64 unset
+run_case 'Python NCE hexahedron 4 one BLAS thread' \
+  env OPENBLAS_NUM_THREADS=1 python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
+run_case 'Python NCE hexahedron 4 two BLAS threads' \
+  env OPENBLAS_NUM_THREADS=2 python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
+run_case 'Python NCE quadrilateral 4 Legendre' \
+  python -X faulthandler "$REPRO" N1E quadrilateral 4 float64 legendre
+run_case 'Python NCE hexahedron 3 Legendre' \
+  python -X faulthandler "$REPRO" N1E hexahedron 3 float64 legendre
+run_case 'Python NCE hexahedron 2 Legendre' \
+  python -X faulthandler "$REPRO" N1E hexahedron 2 float64 legendre
+run_case 'Python NCE hexahedron 1 Legendre' \
+  python -X faulthandler "$REPRO" N1E hexahedron 1 float64 legendre
+run_case 'Python RT hexahedron 4 Legendre' \
+  python -X faulthandler "$REPRO" RT hexahedron 4 float64 legendre
+run_case 'Python Lagrange hexahedron 4 GLL warped' \
+  python -X faulthandler "$REPRO" P hexahedron 4 float64 gll_warped
+run_case 'Python NCE hexahedron 4 float32 Legendre' \
+  python -X faulthandler "$REPRO" N1E hexahedron 4 float32 legendre
 
 run_case 'Compile C++ NCE repro' cl /nologo /std:c++20 /EHsc /MD \
   /DMDSPAN_USE_PAREN_OPERATOR=1 /DMDSPAN_USE_BRACKET_OPERATOR=0 \
@@ -80,10 +92,10 @@ fi
 if command -v lldb >/dev/null 2>&1; then
   run_case 'LLDB Python NCE hexahedron 4' \
     lldb --batch -o run -o 'thread backtrace all' -- \
-    python -X faulthandler "$REPRO" N1E hexahedron 4 float64
+    python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
 elif command -v cdb >/dev/null 2>&1; then
   run_case 'CDB Python NCE hexahedron 4' \
-    cdb -c 'g; kv; q' python -X faulthandler "$REPRO" N1E hexahedron 4 float64
+    cdb -c 'g; kv; q' python -X faulthandler "$REPRO" N1E hexahedron 4 float64 legendre
 fi
 
 run_case 'Application crash events' powershell.exe -NoProfile -Command \

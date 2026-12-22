@@ -12,7 +12,7 @@ int main()
 {
   std::cout << "Creating C++ NCE hexahedron degree 4" << std::endl;
   auto element = basix::element::create_nce<double>(
-      basix::cell::type::hexahedron, 4, basix::element::lagrange_variant::unset,
-      false);
+      basix::cell::type::hexahedron, 4,
+      basix::element::lagrange_variant::legendre, false);
   std::cout << "Created element with " << element.dim() << " DOFs" << std::endl;
 }
