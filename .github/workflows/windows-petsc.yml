@@ -169,14 +169,8 @@ jobs:
 
       - name: Check PETSc support
         run: |
-          python -c "import dolfinx, petsc4py; from petsc4py import PETSc; assert dolfinx.has_petsc and dolfinx.has_petsc4py; print(PETSc.Sys.getVersion()); print(PETSc.__file__)"
-          python -c "from dolfinx.fem.petsc import assemble_matrix; print('fem.petsc import OK')"
-          python -c "import dolfinx.la.petsc as p; print(p.__file__); print(p.__dict__.keys())"
-          python -c "import importlib.util; print(importlib.util.find_spec('dolfinx.la._petsc_kernels'))"
-          python -c "import dolfinx.la._petsc_kernels as k; print(k.__file__); print(dir(k))"
-          python -c "from dolfinx.la.petsc import cffi_utils; print('cffi_utils import OK')"
-          python -c "from dolfinx.la.petsc import ctypes_utils; print('ctypes_utils import OK')"
-          python -c "from dolfinx.la.petsc import numba_utils; print('numba_utils import OK')"
+          python -c "import dolfinx, petsc4py; from petsc4py import PETSc; assert dolfinx.has_petsc and dolfinx.has_petsc4py; print(PETSc.Sys.getVersion())"
+          python -c "from dolfinx.fem.petsc import assemble_matrix; from dolfinx.la.petsc import cffi_utils, ctypes_utils, numba_utils; print('PETSc Python bindings import OK')"
 
       - name: Run Python PETSc tests (serial)
         working-directory: dolfinx-src/python/test

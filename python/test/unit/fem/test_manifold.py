@@ -1156,6 +1156,9 @@ def solve_mixed_poisson(mesh, family, Q, orientations=None):
         a = (ufl.inner(sigma, tau) - ufl.inner(u, rot(tau)) + ufl.inner(rot(sigma), v)) * ufl.dx
         L = -ufl.inner(f, v) * ufl.dx
 
+    if not PETSc.Sys().hasExternalPackage("mumps"):
+        pytest.skip("MUMPS is required to factor this system")
+
     problem = LinearProblem(
         ufl.extract_blocks(a),
         [ufl.ZeroBaseForm((tau,)), L],

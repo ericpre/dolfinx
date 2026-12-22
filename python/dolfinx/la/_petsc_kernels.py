@@ -187,6 +187,8 @@ class cffi_utils:
         _lib_cffi = _ffi.dlopen(_PETSC_LIB)
 
         _CTYPES = {
+            # Win64 distinguishes C int from C long despite equal width.
+            np.intc: "int",
             np.int32: "int32_t",
             np.int64: "int64_t",
             np.float32: "float",

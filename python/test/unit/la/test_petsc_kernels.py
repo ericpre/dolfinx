@@ -33,6 +33,15 @@ def test_la_petsc_ctypes_bindings():
 
 
 @pytest.mark.petsc4py
+def test_la_petsc_cffi_bindings():
+    """The CFFI bindings resolve PETSc's scalar and index types."""
+    from dolfinx.la.petsc import cffi_utils
+
+    assert cffi_utils.MatSetValuesLocal is not None
+    assert cffi_utils.MatSetValuesBlockedLocal is not None
+
+
+@pytest.mark.petsc4py
 def test_la_petsc_unknown_attribute():
     """Names that la.petsc does not define still raise."""
     import dolfinx.la.petsc
