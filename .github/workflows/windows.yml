@@ -254,30 +254,6 @@ jobs:
         run: |
           python -c "import dolfinx; from petsc4py import PETSc; assert dolfinx.has_petsc and dolfinx.has_petsc4py; print(PETSc.Sys.getVersion())"
 
-      - name: Diagnose PETSc CFFI bindings
-        run: |
-          python -c "
-          import os
-          import traceback
-          import cffi
-          os.add_dll_directory(os.path.join(os.environ['PETSC_DIR'], 'bin'))
-          from petsc4py import PETSc
-          print('Types:', PETSc.IntType, PETSc.ScalarType)
-          ffi = cffi.FFI()
-          lib = ffi.dlopen('libpetsc.dll')
-          print('Library:', lib)
-          ffi.cdef('int MatSetValuesLocal(void*, int32_t, const int32_t*, int32_t, const int32_t*, double*, int);')
-          try:
-              print('Direct function:', lib.MatSetValuesLocal)
-          except Exception:
-              traceback.print_exc()
-          from dolfinx.la.petsc import cffi_utils
-          print('cffi_utils keys:', cffi_utils.__dict__.keys())
-          print('Bound function:', getattr(cffi_utils, 'MatSetValuesLocal', 'MISSING'))
-          "
-          dumpbin /exports "$env:PETSC_DIR/bin/libpetsc.dll" | Select-String -Pattern 'MatSetValues(Local|BlockedLocal)'
-          throw "Diagnostic complete"
-
       - name: Run tests (Python, serial)
         working-directory: dolfinx-src/python/test
         run: |
