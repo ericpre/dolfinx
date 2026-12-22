@@ -260,7 +260,7 @@ jobs:
           # /Od is MSVC's -O0, disabling optimisation for JIT-compiled forms.
           '{ "cffi_extra_compile_args": ["/Od"] }' | Set-Content dolfinx_jit_options.json
           pip install pytest-xdist
-          python -m pytest -n auto -m "not adios2" unit/fem/test_petsc_custom_assembler.py -k custom_mesh_loop_petsc_rank2
+          python -m pytest -n auto -m "not adios2" unit/
       - name: Run tests (Python, MPI, np=3)
         working-directory: dolfinx-src/python/test
         run: |
