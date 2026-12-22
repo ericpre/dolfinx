@@ -1,0 +1,19 @@
+# Temporary diagnostic only; not part of the proposed DOLFINx change.
+import os
+import sys
+
+import numpy as np
+
+import basix
+
+family = getattr(basix.ElementFamily, sys.argv[1])
+cell = getattr(basix.CellType, sys.argv[2])
+degree = int(sys.argv[3])
+dtype = np.float32 if sys.argv[4] == "float32" else np.float64
+print(
+    f"Creating {family=} {cell=} {degree=} {dtype=} "
+    f"OPENBLAS_NUM_THREADS={os.environ.get('OPENBLAS_NUM_THREADS')}",
+    flush=True,
+)
+element = basix.create_element(family, cell, degree, dtype=dtype)
+print(f"Created element with {element.dim} DOFs", flush=True)
