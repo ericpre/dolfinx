@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier:    LGPL-3.0-or-later
 
-vcpkg_check_linkage(ONLY_SHARED_LIBRARY)
+vcpkg_check_linkage(ONLY_DYNAMIC_LIBRARY ONLY_DYNAMIC_CRT)
 
 if(NOT VCPKG_TARGET_IS_WINDOWS OR VCPKG_TARGET_IS_UWP OR VCPKG_TARGET_IS_MINGW)
   message(
@@ -12,18 +12,17 @@ if(NOT VCPKG_TARGET_IS_WINDOWS OR VCPKG_TARGET_IS_UWP OR VCPKG_TARGET_IS_MINGW)
     "This PETSc port currently supports native MSVC Windows only"
   )
 endif()
-if(NOT "${VCPKG_BUILD_TYPE}" STREQUAL "release")
+if(
+  NOT "${VCPKG_BUILD_TYPE}" STREQUAL ""
+  AND NOT "${VCPKG_BUILD_TYPE}" STREQUAL "release"
+)
   message(
     FATAL_ERROR
     "This CI PETSc port currently supports Release builds only"
   )
 endif()
-if(NOT VCPKG_CRT_LINKAGE STREQUAL "dynamic")
-  message(
-    FATAL_ERROR
-    "This CI PETSc port currently supports the dynamic CRT only"
-  )
-endif()
+# Avoid a second Debug build when vcpkg would otherwise build both types.
+set(VCPKG_BUILD_TYPE release)
 
 vcpkg_download_distfile(
   ARCHIVE
