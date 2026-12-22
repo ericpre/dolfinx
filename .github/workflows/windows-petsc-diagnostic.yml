@@ -1,0 +1,128 @@
+name: CI (Windows PETSc diagnostic)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    name: Windows PETSc CFFI diagnostic
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash -elo igncr {0}
+    steps:
+      - name: Checkout DOLFINx
+        uses: actions/checkout@v7
+        with:
+          path: dolfinx-src
+
+      - name: Set up conda
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+          channels: conda-forge
+          miniforge-version: latest
+          python-version: "3.12"
+
+      - name: Install PETSc Python dependencies
+        run: >-
+          conda install -y
+          impi-devel=2021.19.0 impi_rt=2021.19.0
+          'petsc=3.26.2=real_*' petsc4py=3.26.2 cffi numpy
+
+      - name: Diagnose CFFI bindings
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+          import traceback
+          import types
+
+          import cffi
+          import numpy as np
+          from petsc4py import PETSc
+
+          print('cffi:', cffi.__version__)
+          print('numpy:', np.__version__)
+          print('PETSc:', PETSc.Sys.getVersion())
+          print('PETSc extension:', PETSc.__file__)
+          print('PATH:', os.environ['PATH'])
+          for name in ('IntType', 'RealType', 'ScalarType', 'ComplexType'):
+              value = getattr(PETSc, name)
+              print(name, 'value=', repr(value), 'type=', type(value),
+                    'is_dtype=', isinstance(value, np.dtype),
+                    'dtype=', np.dtype(value), 'scalar=', np.dtype(value).type)
+
+          ct = {
+              np.int32: 'int32_t', np.int64: 'int64_t',
+              np.float32: 'float', np.float64: 'double',
+              np.complex64: 'float _Complex', np.complex128: 'double _Complex',
+              np.longlong: 'long long',
+          }
+          for name in ('IntType', 'ScalarType'):
+              value = getattr(PETSc, name)
+              for label, key in (('direct', value), ('normalized', np.dtype(value).type)):
+                  try:
+                      print(name, label, 'key=', repr(key), 'C type=', ct[key])
+                  except Exception as error:
+                      print(name, label, 'key=', repr(key), 'ERROR=',
+                            type(error).__name__, repr(error))
+
+          for label, normalize in (('direct', False), ('normalized', True)):
+              ffi = cffi.FFI()
+              try:
+                  int_value = PETSc.IntType
+                  scalar_value = PETSc.ScalarType
+                  if normalize:
+                      int_value = np.dtype(int_value).type
+                      scalar_value = np.dtype(scalar_value).type
+                  int_type = ct[int_value]
+                  scalar_type = ct[scalar_value]
+                  params = (f'(void* mat, {int_type} nrow, const {int_type}* irow, '
+                            f'{int_type} ncol, const {int_type}* icol, '
+                            f'const {scalar_type}* y, int addv)')
+                  ffi.cdef(f'int MatSetValuesLocal{params};\n'
+                           f'int MatSetValuesBlockedLocal{params};')
+                  lib = ffi.dlopen('libpetsc.dll')
+                  print(label, 'MatSetValuesLocal=', lib.MatSetValuesLocal)
+                  print(label, 'MatSetValuesBlockedLocal=', lib.MatSetValuesBlockedLocal)
+              except Exception as error:
+                  print(label, 'DIRECT CFFI ERROR:', type(error).__name__, repr(error))
+                  traceback.print_exc()
+
+          # Execute the real module without importing the rest of DOLFINx.
+          dolfinx = types.ModuleType('dolfinx')
+          dolfinx.__path__ = []
+          log_module = types.ModuleType('dolfinx.log')
+          class LogLevel:
+              DEBUG = 0
+          def log(*args):
+              print('DOLFINx log:', args)
+          log_module.LogLevel = LogLevel
+          log_module.log = log
+          sys.modules['dolfinx'] = dolfinx
+          sys.modules['dolfinx.log'] = log_module
+
+          path = Path('dolfinx-src/python/dolfinx/la/_petsc_kernels.py')
+          source = path.read_text()
+          source = source.replace(
+              '    except KeyError:\n'
+              '        # PETSc scalar/index type has no corresponding C type in _CTYPES\n'
+              '        pass',
+              '    except KeyError:\n'
+              '        print("CAUGHT CFFI KEYERROR")\n'
+              '        import traceback\n'
+              '        traceback.print_exc()')
+          module = types.ModuleType('petsc_kernels_diagnostic')
+          module.__file__ = str(path)
+          try:
+              exec(compile(source, str(path), 'exec'), module.__dict__)
+              print('Real module cffi attributes:',
+                    sorted(k for k in module.cffi_utils.__dict__ if 'MatSet' in k))
+          except Exception as error:
+              print('REAL MODULE ERROR:', type(error).__name__, repr(error))
+              traceback.print_exc()
+          PY
