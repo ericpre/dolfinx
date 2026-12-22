@@ -233,14 +233,24 @@ install(
 )
 
 if(INSTALL_RUNTIME_DEPENDENCIES AND WIN32)
+  # Windows runtime dependency resolution does not search PATH.
+  set(
+    _runtime_dependency_directories
+    $<TARGET_FILE_DIR:Basix::basix>
+    $<TARGET_FILE_DIR:Basix::basix>/../fenics_basix.libs
+  )
+  if(_DOLFINX_USE_ADIOS2 AND ADIOS2_FOUND)
+    list(
+      APPEND _runtime_dependency_directories
+      $<TARGET_FILE_DIR:${_adios2_mpi_target}>
+    )
+  endif()
   install(
     RUNTIME_DEPENDENCY_SET dependencies DESTINATION ${CMAKE_INSTALL_BINDIR}
     PRE_EXCLUDE_REGEXES [[api-ms-win-.*]] [[ext-ms-.*]]
     POST_EXCLUDE_REGEXES [[.*(\\|/)system32(\\|/).*\.dll]]
     # delvewheel puts the Basix wheel dependencies in a sibling .libs directory.
-    DIRECTORIES
-      $<TARGET_FILE_DIR:Basix::basix>
-      $<TARGET_FILE_DIR:Basix::basix>/../fenics_basix.libs
+    DIRECTORIES ${_runtime_dependency_directories}
   )
 endif()
 
