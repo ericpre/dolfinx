@@ -192,6 +192,7 @@ class cffi_utils:
         _lib_cffi = _ffi.dlopen(_PETSC_LIB)
 
         _CTYPES = {
+            np.intc: "int32_t",
             np.int32: "int32_t",
             np.int64: "int64_t",
             np.float32: "float",
@@ -201,8 +202,10 @@ class cffi_utils:
             np.longlong: "long long",
         }
 
-        _c_int_t = _CTYPES[PETSc.IntType]  # type: ignore
-        _c_scalar_t = _CTYPES[PETSc.ScalarType]  # type: ignore
+        # C int and fixed-width NumPy integers are distinct on Windows.
+        # Accept both scalar classes and dtype instances from petsc4py.
+        _c_int_t = _CTYPES[np.dtype(PETSc.IntType).type]  # type: ignore
+        _c_scalar_t = _CTYPES[np.dtype(PETSc.ScalarType).type]  # type: ignore
         _MatSetValues_params = (
             f"(void* mat, {_c_int_t} nrow, const {_c_int_t}* irow, {_c_int_t} ncol,"
             f" const {_c_int_t}* icol, const {_c_scalar_t}* y, int addv)"
