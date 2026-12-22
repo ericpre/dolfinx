@@ -71,10 +71,10 @@ if ! "$python" ./configure \
   --with-cxx="$PETSC_DIR/lib/petsc/bin/win32fe/win32fe.exe cl" \
   --with-fc=0 \
   --with-debugging=0 \
-  --CFLAGS="$PETSC_C_FLAGS" \
-  --CXXFLAGS="$PETSC_CXX_FLAGS" \
+  --CFLAGS+="$PETSC_C_FLAGS" \
+  --CXXFLAGS+="$PETSC_CXX_FLAGS" \
   --CPPFLAGS="$PETSC_CPP_FLAGS" \
-  --CXXCPPFLAGS="$PETSC_CPP_FLAGS" \
+  --CXXPPFLAGS="$PETSC_CPP_FLAGS" \
   --COPTFLAGS="-O2" \
   --CXXOPTFLAGS="-O2" \
   --with-shared-libraries=1 \
@@ -114,6 +114,12 @@ if test -f "$prefix/lib/libpetsc.pdb"; then
 fi
 cp "$prefix/lib/libpetsc.lib" "$prefix/lib/petsc.lib"
 
+# Keep build tools out of lib, where vcpkg rejects DLLs.
+if test -d "$prefix/lib/petsc/bin"; then
+  mkdir -p "$prefix/tools"
+  mv "$prefix/lib/petsc/bin" "$prefix/tools/petsc"
+fi
+
 rm -f "$prefix/lib/petsc/conf/configure-hash"
 find "$prefix/lib/petsc" -name '*.pyc' -delete
 rm -rf "$prefix/share/petsc"
@@ -123,5 +129,7 @@ test -f "$prefix/include/petsc.h"
 test -f "$prefix/lib/libpetsc.lib"
 test -f "$prefix/lib/petsc.lib"
 test -f "$prefix/bin/libpetsc.dll"
+test -f "$prefix/tools/petsc/win32fe.exe"
+test -f "$prefix/tools/petsc/win32feutils.dll"
 test -f "$prefix/lib/pkgconfig/PETSc.pc"
 echo "Windows PETSc package layout and metadata checks passed"

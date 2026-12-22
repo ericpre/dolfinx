@@ -38,6 +38,8 @@ jobs:
       VCPKG_EXE: C:/vcpkg/vcpkg
       FEED_URL: https://nuget.pkg.github.com/FEniCS/index.json
       VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/FEniCS/index.json,readwrite"
+      # Minimal PETSc has no MUMPS/SLEPc/HPDDM; select demos separately.
+      DOLFINX_CI_PETSC_DEMOS: "0"
 
     # A non-zero exit from a native command (cmake, pip, mpiexec, ...)
     # does not by itself stop a pwsh `run:` step or fail it, unlike
@@ -141,6 +143,8 @@ jobs:
         run: |
           $petscPrefix = (Join-Path $env:GITHUB_WORKSPACE "dolfinx-src/cpp/build-dir/vcpkg_installed/x64-windows").Replace('\', '/')
           echo "PETSC_DIR=$petscPrefix" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          Remove-Item Env:PETSC_ARCH -ErrorAction SilentlyContinue
+          echo "PETSC_ARCH=" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           echo "PKG_CONFIG_PATH=$petscPrefix/lib/pkgconfig;$env:PKG_CONFIG_PATH" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
           echo "$petscPrefix/bin" | Out-File -Append -FilePath $env:GITHUB_PATH -Encoding utf8
 
@@ -152,6 +156,25 @@ jobs:
         working-directory: dolfinx-src/cpp
         run: |
           cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DDOLFINX_BUILD_DEMOS=ON -DINSTALL_RUNTIME_DEPENDENCIES=ON -DDOLFINX_BASIX_PYTHON=OFF -DDOLFINX_UFCX_PYTHON=OFF -DDOLFINX_ENABLE_PETSC=ON -Dufcx_DIR="D:/a/dolfinx/ufcx-install/share/ufcx/cmake" -DDOLFINX_ENABLE_HDF5=ON -DDOLFINX_ENABLE_SCOTCH=ON -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_OVERLAY_PORTS="cmake/vcpkg-overlay" "-DVCPKG_MANIFEST_FEATURES=basix-from-source;petsc" -B build-dir -S .
+
+      - name: Install petsc4py
+        run: |
+          python -m pip install numpy cython setuptools
+          $archive = "$env:RUNNER_TEMP/petsc4py-3.26.2.tar.gz"
+          curl.exe -fL "https://pypi.org/packages/source/p/petsc4py/petsc4py-3.26.2.tar.gz" -o $archive
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash
+          if ($hash -ne "06DFB4C80135804015FEC0D2842022BADDD49F4302BD2450FE2F9ABFA60CC1A2") { throw "Unexpected petsc4py archive hash: $hash" }
+          tar.exe -xf $archive -C $env:RUNNER_TEMP
+          $env:CL = "/Zc:preprocessor $env:CL"
+          $env:LINK = "impi.lib $env:LINK"
+          Push-Location "$env:RUNNER_TEMP/petsc4py-3.26.2"
+          try {
+            python conf/cythonize.py
+            python -m pip install -v --no-deps --no-build-isolation .
+          } finally {
+            Pop-Location
+          }
+          python -c "from petsc4py import PETSc; print(PETSc.Sys.getVersion()); print(PETSc.ScalarType, PETSc.IntType)"
 
       - name: Install Basix Python build dependencies
         run: |
@@ -191,7 +214,11 @@ jobs:
       - name: Run C++ demos
         working-directory: dolfinx-src/cpp/build-dir
         run: |
-          ctest --output-on-failure -C Release -R "^demo_"
+          ctest --output-on-failure -C Release -R "^demo_" -E "^demo_(mixed_poisson|poisson|biharmonic|hyperelasticity)_np_"
+      - name: Run direct-solver C++ demos (serial)
+        working-directory: dolfinx-src/cpp/build-dir
+        run: |
+          ctest --output-on-failure -C Release -R "^demo_(poisson|biharmonic|hyperelasticity)_np_1$"
 
       - name: Install DOLFINx Python build dependencies
         working-directory: dolfinx-src/python
@@ -203,18 +230,27 @@ jobs:
         run: |
           pip -v install --group pyproject.toml:test --check-build-dependencies --no-build-isolation . --config-settings=cmake.build-type="Release" --config-settings=cmake.args=-DBasix_DIR="D:/a/dolfinx/dolfinx/dolfinx-src/cpp/build-dir/vcpkg_installed/x64-windows/share/basix" --config-settings=cmake.args=-Dufcx_DIR="D:/a/dolfinx/ufcx-install/share/ufcx/cmake" --config-settings=cmake.args=-DDOLFINX_DIR="D:/a/dolfinx/dolfinx-install/lib/cmake/dolfinx" --config-settings=cmake.args=-DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" --config-settings=cmake.args=-DVCPKG_OVERLAY_PORTS="../cpp/cmake/vcpkg-overlay" --config-settings=cmake.args=-DVCPKG_MANIFEST_FEATURES=basix-from-source
 
+      - name: Check PETSc support
+        run: |
+          python -c "import dolfinx; from petsc4py import PETSc; assert dolfinx.has_petsc and dolfinx.has_petsc4py; print(PETSc.Sys.getVersion())"
+
       - name: Run tests (Python, serial)
         working-directory: dolfinx-src/python/test
         run: |
           # /Od is MSVC's -O0, disabling optimisation for JIT-compiled forms.
           '{ "cffi_extra_compile_args": ["/Od"] }' | Set-Content dolfinx_jit_options.json
           pip install pytest-xdist
-          python -m pytest -n auto -m "not petsc4py and not adios2" unit/
+          python -m pytest -n auto -m "not adios2" unit/
       - name: Run tests (Python, MPI, np=3)
         working-directory: dolfinx-src/python/test
         run: |
           '{ "cffi_extra_compile_args": ["/Od"] }' | Set-Content dolfinx_jit_options.json
           mpiexec -n 3 python -m pytest -m "not petsc4py and not adios2" unit/
+      - name: Run PETSc tests (Python, MPI, np=3)
+        working-directory: dolfinx-src/python/test
+        run: |
+          '{ "cffi_extra_compile_args": ["/Od"] }' | Set-Content dolfinx_jit_options.json
+          mpiexec -n 3 python -m pytest -m petsc4py unit/la/test_petsc_kernels.py unit/la/test_petsc_matrix.py unit/fem/test_petsc_matis.py unit/fem/test_petsc_custom_assembler.py unit/fem/test_petsc_set_diagonal.py unit/fem/test_petsc_deprecated.py
 
       - name: Install demo dependencies (excluding numba)
         run: |
@@ -230,3 +266,12 @@ jobs:
         working-directory: dolfinx-src/python/demo
         run: |
           python3 -m pytest -m mpi -k "not demo_comm-pattern" --num-proc=3 test.py
+
+      - name: Run PETSc Poisson demo (serial)
+        working-directory: dolfinx-src/python/demo
+        run: |
+          python demo_poisson.py
+      - name: Run PETSc elasticity demo (MPI, np=3)
+        working-directory: dolfinx-src/python/demo
+        run: |
+          mpiexec -n 3 python demo_elasticity.py

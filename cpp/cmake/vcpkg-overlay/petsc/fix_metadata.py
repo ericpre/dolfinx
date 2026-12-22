@@ -40,6 +40,13 @@ def add_replacement(path: Path, replacement: str) -> None:
     replacements.append((spellings(path), replacement))
 
 
+for path in (
+    source / "lib" / "petsc" / "bin",
+    installed / "lib" / "petsc" / "bin",
+    root / "lib" / "petsc" / "bin",
+):
+    add_replacement(path, "${PETSC_DIR}/tools/petsc")
+
 for variable in library_variables:
     library = Path(os.environ[variable])
     add_replacement(library, f"${{PETSC_DIR}}/lib/{library.name}")
@@ -56,7 +63,11 @@ for directory in (msys / "usr" / "bin", msys / "usr" / "libexec"):
 add_replacement(msys, "")
 
 files = list(root.glob("include/petsc*.h"))
-for directory in (root / "include" / "petsc", root / "lib" / "petsc"):
+for directory in (
+    root / "include" / "petsc",
+    root / "lib" / "petsc",
+    root / "tools" / "petsc",
+):
     if directory.exists():
         files.extend(path for path in directory.rglob("*") if path.is_file())
 files.append(root / "lib" / "pkgconfig" / "PETSc.pc")
@@ -89,6 +100,8 @@ for path in files:
         )
 
     if path.name == "PETSc.pc":
+        text = text.replace("${PETSC_DIR}", "${pcfiledir}/../..")
+        text = text.replace("${PETSC_ARCH}", "")
         lines = []
         for line in text.splitlines():
             key = line.split("=", 1)[0]
@@ -105,16 +118,6 @@ for path in files:
                 line = key + "=" + values[key]
             elif line.startswith("Cflags:") and "-Zc:preprocessor" not in line:
                 line += " -Zc:preprocessor"
-            elif line.startswith("Libs.private:"):
-                names = []
-                for variable in library_variables:
-                    name = Path(os.environ[variable]).stem
-                    names.append(name[3:] if name.startswith("lib") else name)
-                libraries = " ".join(f"-l{name}" for name in names)
-                line = (
-                    f"Libs.private: -L${{libdir}} {libraries} "
-                    "-lGdi32 -lUser32 -lAdvapi32 -lKernel32 -lWs2_32"
-                )
             lines.append(line)
         text = "\n".join(lines) + "\n"
 
