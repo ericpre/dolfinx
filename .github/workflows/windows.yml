@@ -194,7 +194,20 @@ jobs:
             Pop-Location
           }
           dumpbin /dependents "$env:PETSC_DIR/bin/libpetsc.dll"
-          python -c "import os; os.add_dll_directory(os.path.join(os.environ['PETSC_DIR'], 'bin')); from petsc4py import PETSc; print(PETSc.Sys.getVersion()); print(PETSc.ScalarType, PETSc.IntType)"
+          # Register the runtime for direct petsc4py imports, before DOLFINx is imported.
+          python -c '
+          import petsc4py
+          from pathlib import Path
+          path = Path(petsc4py.__file__)
+          path.write_text(
+              path.read_text()
+              + "\nimport os as _os\n"
+              + "_petsc_dll_directory = _os.add_dll_directory(\n"
+              + "    _os.path.join(_os.environ[\"PETSC_DIR\"], \"bin\")\n"
+              + ")\n"
+          )
+          '
+          python -c "from petsc4py.PETSc import ScalarType; from petsc4py import PETSc; print(PETSc.Sys.getVersion()); print(ScalarType, PETSc.IntType)"
 
       - name: Install Basix Python build dependencies
         run: |
