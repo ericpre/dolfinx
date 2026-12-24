@@ -35,7 +35,12 @@ mpi_lib="${mpi_lib//\\//}"
 mpi_exec="${mpi_exec//\\//}"
 
 cygpath="$msys_root/usr/bin/cygpath.exe"
-python_dir="$("$cygpath" -u "${python%/*}")"
+python_path="$("$cygpath" -u "$python")"
+# Strip the parent after conversion so C:/python.exe cannot become C:.
+python_dir="${python_path%/*}"
+if test -z "$python_dir"; then
+  python_dir="/"
+fi
 installed_bin="$("$cygpath" -u "$installed/bin")"
 installed_mpi_bin="$("$cygpath" -u "$installed/tools/intel-mpi")"
 msys_bin="$("$cygpath" -u "$msys_root/usr/bin")"
@@ -90,6 +95,7 @@ if ! "$python" ./configure \
   --with-cuda=0 \
   --with-hdf5=0 \
   --with-fftw=0 \
+  --with-cmake=0 \
   --with-x=0 \
   --with-ssl=0 \
   --prefix="$prefix"; then
@@ -125,7 +131,12 @@ fi
 rm -f "$prefix/lib/petsc/conf/configure-hash"
 find "$prefix/lib/petsc" -name '*.pyc' -delete
 rm -rf "$prefix/share/petsc"
+find "$prefix" -type f \( -name gmakegen.py -o -name gmakegentest.py \) -delete
 "$python" "$port_dir/fix_metadata.py"
+if test -d "$prefix/lib/petsc/bin"; then
+  echo "Obsolete PETSc tool directory remains: $prefix/lib/petsc/bin" >&2
+  exit 1
+fi
 
 for path in \
   "$prefix/include/petsc.h" \

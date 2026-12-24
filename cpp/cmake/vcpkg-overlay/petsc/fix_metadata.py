@@ -7,6 +7,7 @@
 
 import os
 import re
+from functools import cache
 from pathlib import Path
 
 root = Path(os.environ["PETSC_PACKAGE_DIR"])
@@ -21,23 +22,40 @@ library_variables = (
 )
 
 
-def spellings(path: Path) -> list[str]:
-    """Return common Windows and MSYS spellings of a path."""
-    forward = path.as_posix()
-    backward = forward.replace("/", "\\")
-    return sorted(
-        {forward, backward, backward.replace("\\", "\\\\")},
-        key=len,
-        reverse=True,
+_VARIABLE = re.compile(r"(\$\{[^}]+\}|\$\([^)]+\)|\$[A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _path_literal_pattern(path: str) -> str:
+    parts = re.split(r"([/\\]+)", path)
+    return "".join(
+        r"[/\\]+" if re.fullmatch(r"[/\\]+", part) else (f"(?i:{re.escape(part)})" if part else "")
+        for part in parts
     )
 
 
-replacements: list[tuple[list[str], str]] = []
+@cache
+def path_pattern(path: str) -> re.Pattern[str]:
+    """Match path case and separators without changing make-variable case."""
+    pattern = "".join(
+        re.escape(part) if _VARIABLE.fullmatch(part) else _path_literal_pattern(part)
+        for part in _VARIABLE.split(path)
+    )
+    if not re.search(r"[/\\]$", path):
+        pattern += r"(?![A-Za-z0-9_.-])"
+    return re.compile(pattern)
 
 
-def add_replacement(path: Path, replacement: str) -> None:
-    """Register all path spellings for replacement."""
-    replacements.append((spellings(path), replacement))
+replacements: list[tuple[int, re.Pattern[str], str]] = []
+
+
+def add_replacement(
+    path: str | Path, replacement: str, *, trailing_separator: bool = False
+) -> None:
+    """Register a separator-agnostic path replacement."""
+    pattern = path_pattern(str(path))
+    if trailing_separator:
+        pattern = re.compile(pattern.pattern + r"[/\\]+")
+    replacements.append((len(str(path)), pattern, replacement))
 
 
 for path in (
@@ -46,6 +64,14 @@ for path in (
     root / "lib" / "petsc" / "bin",
 ):
     add_replacement(path, "${PETSC_DIR}/tools/petsc")
+
+tool_paths = [
+    f"{variable}/lib/petsc/bin" for variable in ("${PETSC_DIR}", "$(PETSC_DIR)", "$PETSC_DIR")
+]
+for path in tool_paths:
+    add_replacement(path, "${PETSC_DIR}/tools/petsc")
+add_replacement("lib/petsc/bin", "tools/petsc")
+tool_paths.append("lib/petsc/bin")
 
 for variable in library_variables:
     library = Path(os.environ[variable])
@@ -57,10 +83,13 @@ add_replacement(python, "python")
 
 # Build tools are not part of the package. Let the consumer's PATH resolve them.
 for directory in (msys / "usr" / "bin", msys / "usr" / "libexec"):
-    for spelling in spellings(directory):
-        for separator in ("/", "\\"):
-            replacements.append(([spelling + separator], ""))
+    add_replacement(directory, "", trailing_separator=True)
 add_replacement(msys, "")
+
+headers = list(root.glob("include/petsc*.h"))
+private_headers = root / "include" / "petsc"
+if private_headers.exists():
+    headers.extend(path for path in private_headers.rglob("*") if path.is_file())
 
 # Make-style variables are invalid in C string literals. C headers are handled
 # separately below instead of applying these replacements to them.
@@ -70,7 +99,7 @@ for directory in (root / "lib" / "petsc", root / "tools" / "petsc"):
         files.extend(path for path in directory.rglob("*") if path.is_file())
 files.append(root / "lib" / "pkgconfig" / "PETSc.pc")
 
-replacements.sort(key=lambda item: max(map(len, item[0])), reverse=True)
+replacements.sort(key=lambda item: item[0], reverse=True)
 normalized = 0
 for path in files:
     data = path.read_bytes()
@@ -81,9 +110,8 @@ for path in files:
     except UnicodeDecodeError:
         continue
 
-    for old_spellings, new in replacements:
-        for old in old_spellings:
-            text = text.replace(old, new)
+    for _, pattern, new in replacements:
+        text = pattern.sub(new, text)
 
     if path.parent == root / "lib" / "petsc" / "conf":
         # Consumers such as petsc4py set these variables. Assignments here
@@ -96,6 +124,21 @@ for path in files:
             )
             + "\n"
         )
+        # Windows does not provide a consistent `python3` executable. Use the
+        # consumer's Python for both make variables and maintainer recipes.
+        text = re.sub(
+            r"^([ \t]*PYTHON[ \t]*[:?+]?=).*$",
+            r"\1 python",
+            text,
+            flags=re.MULTILINE,
+        )
+        text = re.sub(
+            r"^([ \t]*PYTHON_EXE[ \t]*[:?+]?=).*$",
+            r'\1 "python"',
+            text,
+            flags=re.MULTILINE,
+        )
+        text = re.sub(r"\bpython3(?=\s|$)", "python", text)
 
     if path.name == "PETSc.pc":
         text = text.replace("${PETSC_DIR}", "${pcfiledir}/../..")
@@ -119,9 +162,12 @@ for path in files:
             lines.append(line)
         text = "\n".join(lines) + "\n"
 
-    for path_root in (source, installed, root, msys):
-        if any(value in text for value in spellings(path_root)):
+    for path_root in (source, installed, root, msys, python.parent):
+        if path_pattern(str(path_root)).search(text):
             raise RuntimeError(f"Build path remains in {path}: {path_root}")
+    for tool_path in tool_paths:
+        if path_pattern(tool_path).search(text):
+            raise RuntimeError(f"Obsolete PETSc tool path remains in {path}: {tool_path}")
 
     if text.encode("utf-8") != data:
         path.write_text(text, encoding="utf-8", newline="\n")
@@ -132,6 +178,14 @@ for path in files:
 header = root / "include" / "petscconf.h"
 data = header.read_bytes()
 text = data.decode("utf-8")
+for name, value in (
+    ("PETSC_OMAKE", '"make --no-print-directory"'),
+    ("PETSC_PYTHON_EXE", '"python"'),
+):
+    pattern = re.compile(rf"^\s*#\s*define\s+{name}\s+.*$", re.MULTILINE)
+    text, count = pattern.subn(f"#define {name} {value}", text)
+    if count != 1:
+        raise RuntimeError(f"Expected one {name} definition in {header}")
 definition = re.compile(r"^\s*#\s*define\s+PETSC_(?:DIR|LIB_DIR)(?:\s|$)")
 lines = text.splitlines()
 filtered = [line for line in lines if not definition.match(line)]
@@ -149,5 +203,47 @@ if "#include <petscmacros.h>" not in text:
 if text.encode("utf-8") != data:
     header.write_text(text, encoding="utf-8", newline="\n")
     normalized += 1
+
+# Validate C headers without applying make-style replacements to them.
+for header in headers:
+    data = header.read_bytes()
+    if b"\0" in data:
+        continue
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        continue
+    for path_root in (source, installed, root, msys, python.parent):
+        if path_pattern(str(path_root)).search(text):
+            raise RuntimeError(f"Build path remains in C header {header}: {path_root}")
+
+# Validate the complete staged package, including metadata outside lib/petsc.
+# Binary files are ignored; all UTF-8 text is checked for stale build paths and
+# references to tools that are deliberately not installed.
+obsolete_references = (
+    "gmakegen.py",
+    "gmakegentest.py",
+    "lib/petsc/bin",
+)
+for path in root.rglob("*"):
+    if not path.is_file():
+        continue
+    if path.name in ("gmakegen.py", "gmakegentest.py"):
+        raise RuntimeError(f"Obsolete PETSc build script remains in package: {path}")
+    data = path.read_bytes()
+    if b"\0" in data:
+        continue
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        continue
+    for path_root in (source, installed, root, msys, python.parent):
+        if path_pattern(str(path_root)).search(text):
+            raise RuntimeError(f"Build path remains in packaged file {path}: {path_root}")
+    for reference in obsolete_references:
+        if path_pattern(reference).search(text):
+            raise RuntimeError(f"Obsolete PETSc reference remains in {path}: {reference}")
+    if path.parent == root / "lib" / "petsc" / "conf" and re.search(r"\bpython3(?=\s|$)", text):
+        raise RuntimeError(f"Unrelocated Python command remains in {path}")
 
 print(f"Normalized {normalized} PETSc metadata files")
