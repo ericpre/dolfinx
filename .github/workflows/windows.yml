@@ -34,10 +34,10 @@ jobs:
     permissions:
       packages: write
     env:
-      USERNAME: FEniCS
+      USERNAME: ${{ github.repository_owner }}
       VCPKG_EXE: C:/vcpkg/vcpkg
-      FEED_URL: https://nuget.pkg.github.com/FEniCS/index.json
-      VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/FEniCS/index.json,readwrite"
+      FEED_URL: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+      VCPKG_BINARY_SOURCES: "clear;nuget,https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json,readwrite"
       # Minimal PETSc has no MUMPS/SLEPc/HPDDM; select demos separately.
       DOLFINX_CI_PETSC_DEMOS: "0"
 
@@ -62,6 +62,20 @@ jobs:
           .$(${{ env.VCPKG_EXE }} fetch nuget) `
             setapikey "${{ secrets.GITHUB_TOKEN }}" `
             -Source "${{ env.FEED_URL }}"
+          if ("${{ github.repository_owner }}" -ne "FEniCS") {
+            # Read the shared upstream cache, but publish to the fork's cache.
+            .$(${{ env.VCPKG_EXE }} fetch nuget) `
+              sources add `
+              -Source "https://nuget.pkg.github.com/FEniCS/index.json" `
+              -StorePasswordInClearText `
+              -Name GitHubPackagesUpstream `
+              -UserName "FEniCS" `
+              -Password "${{ secrets.GITHUB_TOKEN }}"
+            .$(${{ env.VCPKG_EXE }} fetch nuget) `
+              setapikey "${{ secrets.GITHUB_TOKEN }}" `
+              -Source "https://nuget.pkg.github.com/FEniCS/index.json"
+            echo "VCPKG_BINARY_SOURCES=clear;nuget,https://nuget.pkg.github.com/FEniCS/index.json,read;nuget,${{ env.FEED_URL }},readwrite" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          }
 
       - name: Checkout DOLFINx
         uses: actions/checkout@v7
